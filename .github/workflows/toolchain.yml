@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/toolchain.yml'
       - 'inputs/**'
+      - 'STS2-diagnostic-input.zip'
 permissions:
   contents: read
 jobs:
@@ -26,6 +27,20 @@ jobs:
         run: |
           dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/iltools" --version 9.1.0.7988
           "$RUNNER_TEMP/iltools/ilspycmd" --version
+      - name: Extract diagnostic input
+        if: ${{ hashFiles('STS2-diagnostic-input.zip') != '' }}
+        run: |
+          python - <<'PY'
+          import pathlib, zipfile
+          allowed = {f'{n}/{n}.{ext}' for n in ('Kilnback','Tidewing','Loomoth','UndoAndRestart') for ext in ('dll','json')}
+          allowed.add('UndoAndRestart/UndoAndRestart.Beta.dll')
+          with zipfile.ZipFile('STS2-diagnostic-input.zip') as archive:
+              for item in archive.infolist():
+                  if item.filename in allowed:
+                      dest = pathlib.Path('inputs') / item.filename
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      dest.write_bytes(archive.read(item))
+          PY
       - name: Inspect supplied mod assemblies
         shell: bash
         run: |
