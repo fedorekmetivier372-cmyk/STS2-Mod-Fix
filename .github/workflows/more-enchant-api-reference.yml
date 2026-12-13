@@ -1,0 +1,26 @@
+name: MoreEnchant v0.115.0 API audit reference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/more-enchant-api-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: |
+          dotnet new console -o /tmp/probe
+          dotnet add /tmp/probe package lamali.StS2.RefLib --version 0.115.0
+          mkdir -p reference
+          find "$HOME/.nuget/packages/lamali.sts2.reflib/0.115.0" -iname sts2.dll -print -exec cp {} reference/sts2.dll \;
+          test -s reference/sts2.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sts2-public-reference-0.115.0
+          path: reference/
+          retention-days: 7
