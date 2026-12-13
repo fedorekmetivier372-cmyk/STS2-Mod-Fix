@@ -1,0 +1,47 @@
+name: Trace combat restart entry points
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/restart-path.yml'
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: |
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('STS2-diagnostic-input.zip') as z:
+              for n in z.namelist():
+                  if n in ('UndoAndRestart/UndoAndRestart.Beta.dll','UndoAndRestart/UndoAndRestart.dll'):
+                      Path('/tmp',n.split('/')[-1]).write_bytes(z.read(n))
+          PY
+          dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/iltools" --version 9.1.0.7988
+      - name: Trace exact restart implementations
+        run: |
+          set -euo pipefail
+          mkdir -p restart-trace
+          tool="$RUNNER_TEMP/iltools/ilspycmd"
+          "$tool" -p -o /tmp/decompiled /tmp/UndoAndRestart.Beta.dll
+          grep -RinE 'RestartCombat|CombatRestart|RestartBattle|RestartFloor|FloorRestart|RestartCurrent|RequestRestart|重新开始本次战斗|重打' /tmp/decompiled --include='*.cs' > restart-trace/call-sites.txt || true
+          cat restart-trace/call-sites.txt
+          find /tmp/decompiled -name '*Restart*.cs' -o -name '*UndoRedoManager*.cs' | while IFS= read -r f; do
+            cp "$f" restart-trace/
+          done
+          for f in restart-trace/*.cs; do
+            echo "=== $f ==="
+            grep -inE -C 12 'RestartCombat|CombatRestart|RestartBattle|RestartFloor|FloorRestart|RestartCurrent|RequestRestart' "$f" || true
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: restart-path-trace
+          path: restart-trace/
+          retention-days: 7
