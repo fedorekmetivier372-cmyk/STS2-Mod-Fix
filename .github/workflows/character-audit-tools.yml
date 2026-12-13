@@ -1,0 +1,34 @@
+name: Portable ILSpy for character audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/character-audit-tools.yml'
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Install and package portable ILSpy
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bundle/dotnet bundle/tools
+          dotnet tool install ilspycmd --tool-path "$PWD/bundle/tools" --version 9.1.0.7988
+          root="$(dirname "$(readlink -f "$(command -v dotnet)")")"
+          cp "$root/dotnet" bundle/dotnet/
+          cp -a "$root/host" bundle/dotnet/
+          mkdir -p bundle/dotnet/shared
+          cp -a "$root/shared/Microsoft.NETCore.App" bundle/dotnet/shared/
+          DOTNET_ROOT="$PWD/bundle/dotnet" "$PWD/bundle/tools/ilspycmd" --version
+          tar -czf portable-ilspy-linux-x64.tar.gz -C bundle .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-ilspy-linux-x64
+          path: portable-ilspy-linux-x64.tar.gz
+          retention-days: 7
