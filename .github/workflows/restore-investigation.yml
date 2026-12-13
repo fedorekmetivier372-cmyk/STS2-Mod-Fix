@@ -1,0 +1,48 @@
+name: Inspect snapshot restore and card execution
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/restore-investigation.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Extract selected assemblies
+        run: |
+          python - <<'PY'
+          import pathlib, zipfile
+          allowed = ['UndoAndRestart/UndoAndRestart.Beta.dll'] + [f'{n}/{n}.dll' for n in ('Kilnback','Tidewing','Loomoth')]
+          with zipfile.ZipFile('STS2-diagnostic-input.zip') as z:
+              for n in allowed:
+                  p = pathlib.Path('inputs') / n
+                  p.parent.mkdir(parents=True, exist_ok=True)
+                  p.write_bytes(z.read(n))
+          PY
+      - name: Install decompiler
+        run: dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/iltools" --version 9.1.0.7988
+      - name: Inspect exact implicated types
+        run: |
+          set -euo pipefail
+          mkdir -p investigation
+          tool="$RUNNER_TEMP/iltools/ilspycmd"
+          "$tool" -t UndoAndRestartCode.ObjectGraphSnapshot inputs/UndoAndRestart/UndoAndRestart.Beta.dll > investigation/ObjectGraphSnapshot.cs
+          for n in Kilnback Tidewing Loomoth; do
+            "$tool" -t "$n.Leaf" "inputs/$n/$n.dll" > "investigation/$n.Leaf.cs"
+          done
+          for file in investigation/*.cs; do
+            echo "=== $file ==="
+            cat "$file"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: targeted-restore-investigation
+          path: investigation/
+          retention-days: 7
