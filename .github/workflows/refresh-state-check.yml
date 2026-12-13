@@ -1,0 +1,37 @@
+name: Verify ancient player state structure
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/refresh-state-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: |
+          dotnet new console -o /tmp/probe
+          dotnet add /tmp/probe package Mono.Cecil --version 0.11.6
+          dotnet add /tmp/probe package lamali.StS2.RefLib --version 0.115.0
+          cat > /tmp/probe/Program.cs <<'CS'
+          using Mono.Cecil;
+          var path=Directory.GetFiles(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)+"/.nuget/packages/lamali.sts2.reflib/0.115.0","sts2.dll",SearchOption.AllDirectories).First();
+          using var asm=AssemblyDefinition.ReadAssembly(path);
+          var names=new[]{"RunManager","RunState","Player","ActModel","UnlockState","RoomSet","EventOption","RunRngSet","Rng","TaskHelper","PacketWriter","PacketReader","RunLocationTargetedMessageBuffer","INetGameService"};
+          foreach(var t in asm.MainModule.Types.Where(t=>names.Contains(t.Name))) {
+            Console.WriteLine(t.FullName);
+            foreach(var m in t.Methods) Console.WriteLine(m.FullName);
+            foreach(var f in t.Fields) Console.WriteLine(f.FullName);
+          }
+          var sync=asm.MainModule.Types.Single(t=>t.Name=="EventSynchronizer");
+          foreach(var t in sync.NestedTypes) {
+            Console.WriteLine(t.FullName+" valueType="+t.IsValueType);
+            foreach(var m in t.Methods) Console.WriteLine(m.FullName+" public="+m.IsPublic);
+            foreach(var f in t.Fields) Console.WriteLine(f.FullName+" initOnly="+f.IsInitOnly+" public="+f.IsPublic);
+          }
+          CS
+          dotnet run --project /tmp/probe
