@@ -1,0 +1,85 @@
+name: Build array restore compatibility patch
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/array-restore-patch.yml'
+      - 'patcher/**'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build patcher
+        run: |
+          dotnet new console --framework net9.0 -o /tmp/patcher
+          cp patcher/Program.cs /tmp/patcher/Program.cs
+          dotnet add /tmp/patcher package Mono.Cecil --version 0.11.6
+          dotnet build /tmp/patcher -c Release
+      - name: Regression fixture for array restoration
+        run: |
+          set -euo pipefail
+          dotnet new console --framework net9.0 -o /tmp/fixture
+          cat > /tmp/fixture/Program.cs <<'CS'
+          using System.Collections;
+          using UndoAndRestartCode;
+          var map = new Dictionary<object,object>(ReferenceEqualityComparer.Instance);
+          var old = new string[] {"wrong","wrong"};
+          var snapshot = new string[] {"Damage","Block"};
+          if (!ObjectGraphSnapshot.Run(old,snapshot,map) || !old.SequenceEqual(snapshot) || !ReferenceEquals(map[snapshot],old)) throw new Exception("array restore failed");
+          if (ObjectGraphSnapshot.Run(old,new string[]{"A"},new()) || !old.SequenceEqual(snapshot)) throw new Exception("length mismatch mutated array");
+          var list = new List<string>{"wrong"};
+          if (!ObjectGraphSnapshot.Run(list,new List<string>{"right"},new()) || list.Single()!="right") throw new Exception("normal list regression");
+          var dest = new object[1]; var src = new object[1]; src[0]=src;
+          if (!ObjectGraphSnapshot.Run(dest,src,new(ReferenceEqualityComparer.Instance)) || !ReferenceEquals(dest[0],dest)) throw new Exception("cyclic reference");
+          Console.WriteLine("PASS: fixed array, length mismatch, list restoration, cyclic array reference");
+          namespace UndoAndRestartCode {
+          public class ObjectGraphSnapshot {
+              private static object Clone(object value, object owner, Dictionary<object,object> visited) => visited.TryGetValue(value,out var v)?v:value;
+              private static bool TryRestoreContainer(object destination,object source,object owner,Dictionary<object,object> visited) {
+                  if(destination is IList a && source is IList b) { a.Clear(); foreach(var item in b) a.Add(Clone(item,owner,visited)); return true; }
+                  return false;
+              }
+              public static bool Run(object a,object b,Dictionary<object,object> m)=>TryRestoreContainer(a,b,a,m);
+          }}
+          CS
+          dotnet build /tmp/fixture -c Release
+          f=/tmp/fixture/bin/Release/net9.0/fixture.dll
+          dotnet /tmp/patcher/bin/Release/net9.0/patcher.dll "$f" /tmp/fixture-patched.dll
+          cp /tmp/fixture-patched.dll "$f"
+          dotnet "$f"
+      - name: Patch original beta DLL
+        run: |
+          set -euo pipefail
+          mkdir -p output/UndoAndRestart
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('STS2-diagnostic-input.zip') as z:
+              for n in ('UndoAndRestart.Beta.dll','UndoAndRestart.dll','UndoAndRestart.json'):
+                  p=Path('/tmp')/n
+                  p.write_bytes(z.read('UndoAndRestart/'+n))
+          PY
+          dotnet /tmp/patcher/bin/Release/net9.0/patcher.dll /tmp/UndoAndRestart.Beta.dll output/UndoAndRestart/UndoAndRestart.Beta.dll
+          sha256sum /tmp/UndoAndRestart.Beta.dll output/UndoAndRestart/UndoAndRestart.Beta.dll
+          dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/iltools" --version 9.1.0.7988
+          "$RUNNER_TEMP/iltools/ilspycmd" -t UndoAndRestartCode.ObjectGraphSnapshot output/UndoAndRestart/UndoAndRestart.Beta.dll > /tmp/patched.cs
+          grep -A 55 'private static bool TryRestoreContainer' /tmp/patched.cs
+          cat > output/README.txt <<'TXT'
+          Experimental compatibility fix for Undo And Restart 0.115.0.3 (STS2 v0.115.0).
+          Back up the existing UndoAndRestart folder. Replace ONLY UndoAndRestart.Beta.dll with the supplied file. Keep the original loader, manifest and language files.
+          Start a NEW run; a previously failed snapshot may have corrupted old card state.
+          This patch adds array-specific restoration ahead of IList.Clear/Add and preserves all three character mods unchanged.
+          Compiler and synthetic regression tests are not Android in-game validation. Restore the original DLL if a new error occurs.
+          TXT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UndoAndRestart-0.115.0.3-arrayfix-TEST
+          path: output/
+          retention-days: 7
