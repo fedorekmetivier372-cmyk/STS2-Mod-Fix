@@ -1,0 +1,51 @@
+name: STS2 toolchain check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/toolchain.yml'
+      - 'inputs/**'
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Verify C sharp compiler
+        run: |
+          dotnet --info
+          dotnet new console --framework net9.0 --output /tmp/sts2-smoke
+          dotnet build /tmp/sts2-smoke --configuration Release
+          dotnet run --project /tmp/sts2-smoke --configuration Release --no-build
+      - name: Install IL inspection tool
+        run: |
+          dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/iltools" --version 9.1.0.7988
+          "$RUNNER_TEMP/iltools/ilspycmd" --version
+      - name: Inspect supplied mod assemblies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          dotnet --info > diagnostics/dotnet-info.txt
+          "$RUNNER_TEMP/iltools/ilspycmd" --version > diagnostics/ilspy-version.txt
+          if [ -d inputs ]; then
+            while IFS= read -r -d '' dll; do
+              name="$(basename "$dll" .dll)"
+              sha256sum "$dll" >> diagnostics/sha256.txt
+              "$RUNNER_TEMP/iltools/ilspycmd" -il "$dll" > "diagnostics/$name.il"
+            done < <(find inputs -name '*.dll' -print0)
+          fi
+          if [ ! -f diagnostics/sha256.txt ]; then
+            echo 'No mod assemblies provided; toolchain smoke test only.' > diagnostics/input-status.txt
+          fi
+      - name: Upload diagnostic report
+        uses: actions/upload-artifact@v4
+        with:
+          name: sts2-diagnostics
+          path: diagnostics/
+          retention-days: 7
