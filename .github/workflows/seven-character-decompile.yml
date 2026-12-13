@@ -1,0 +1,52 @@
+name: Character assembly audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/seven-character-decompile.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Install ILSpy CLI
+        run: dotnet tool install ilspycmd --tool-path /tmp/ilspy --version 9.1.0.7988
+      - name: Decompile available character assemblies
+        run: |
+          set -euo pipefail
+          mkdir -p results inputs
+          unzip -q STS2-diagnostic-input.zip -d inputs
+          for name in Kilnback Loomoth Tidewing Fateweaver Ashbell Astrolabe Inkblade; do
+            f=$(find inputs -name "$name.dll" -print -quit)
+            if [ -z "$f" ]; then echo "$name missing from repository input" >> results/manifest.txt; continue; fi
+            sha256sum "$f" >> results/manifest.txt
+            /tmp/ilspy/ilspycmd -p -o "results/$name" "$f"
+          done
+          cat results/manifest.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: character-decompiled-source
+          path: results/
+      - name: Package offline decompiler
+        run: |
+          mkdir -p offline
+          cp -a /tmp/ilspy/. offline/
+          runtime=$(dotnet --list-runtimes | awk '$1=="Microsoft.NETCore.App" && $2 ~ /^9\./ {print $2}' | tail -1)
+          test -n "$runtime"
+          root=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          mkdir -p offline/dotnet/host/fxr offline/dotnet/shared/Microsoft.NETCore.App
+          cp "$root/dotnet" offline/dotnet/
+          cp -a "$root/host/fxr/$runtime" offline/dotnet/host/fxr/
+          cp -a "$root/shared/Microsoft.NETCore.App/$runtime" offline/dotnet/shared/Microsoft.NETCore.App/
+          tar -czf ilspy-linux-offline.tar.gz -C offline .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ilspy-linux-offline
+          path: ilspy-linux-offline.tar.gz
+          retention-days: 7
