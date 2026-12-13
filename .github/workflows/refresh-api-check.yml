@@ -1,0 +1,30 @@
+name: Verify RefreshAncient API
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/refresh-api-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: |
+          dotnet new console -o /tmp/probe
+          dotnet add /tmp/probe package Mono.Cecil --version 0.11.6
+          dotnet add /tmp/probe package lamali.StS2.RefLib --version 0.115.0
+          cat > /tmp/probe/Program.cs <<'CS'
+          using Mono.Cecil;
+          var path = Directory.GetFiles(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)+"/.nuget/packages/lamali.sts2.reflib/0.115.0","sts2.dll",SearchOption.AllDirectories).First();
+          using var asm=AssemblyDefinition.ReadAssembly(path);
+          foreach(var t in asm.MainModule.Types.Where(t=>new[]{"EventModel","AncientEventModel","EventCombatSynchronizer","EventSynchronizer","NEventRoom","NEventLayout","NAncientEventLayout"}.Contains(t.Name))) {
+            Console.WriteLine(t.FullName);
+            foreach(var m in t.Methods) Console.WriteLine(m.FullName);
+            foreach(var f in t.Fields) Console.WriteLine(f.FullName);
+          }
+          CS
+          dotnet run --project /tmp/probe
