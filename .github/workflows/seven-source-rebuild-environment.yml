@@ -1,0 +1,45 @@
+name: Export seven-character CSharp build environment
+on:
+  push:
+    branches: [seven-source-rebuild-115]
+    paths: ['.github/workflows/seven-source-rebuild-environment.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Restore exact game and BaseLib references
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet new classlib -f net9.0 -o /tmp/sts2-probe
+          dotnet add /tmp/sts2-probe package lamali.StS2.RefLib --version 0.115.0
+          dotnet add /tmp/sts2-probe package Alchyr.Sts2.BaseLib --version 3.4.8
+          mkdir -p export/references export/compiler export/framework
+          find "$HOME/.nuget/packages/lamali.sts2.reflib/0.115.0" -type f -name '*.dll' -print
+          find "$HOME/.nuget/packages/alchyr.sts2.baselib/3.4.8" -type f -name '*.dll' -print
+          for name in sts2 GodotSharp 0Harmony; do
+            f=$(find "$HOME/.nuget/packages/lamali.sts2.reflib/0.115.0" -type f -iname "$name.dll" | head -1)
+            test -n "$f"; cp "$f" "export/references/$name.dll"
+          done
+          f=$(find "$HOME/.nuget/packages/alchyr.sts2.baselib/3.4.8" -type f -iname 'BaseLib.dll' | head -1)
+          test -n "$f"; cp "$f" export/references/BaseLib.dll
+          sdk=$(dotnet --list-sdks | awk '$1 ~ /^9\./ {print $1}' | tail -1)
+          root=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          cp -a "$root/sdk/$sdk/Roslyn/bincore/." export/compiler/
+          ref=$(find "$root/packs/Microsoft.NETCore.App.Ref" -type d -path '*/ref/net9.0' | sort -V | tail -1)
+          test -n "$ref"; cp -a "$ref/." export/framework/
+          dotnet --info > export/dotnet-info.txt
+          find export/references -type f -exec sha256sum {} + > export/reference-checksums.txt
+          tar -czf seven-csharp-environment.tar.gz -C export .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seven-csharp-environment
+          path: seven-csharp-environment.tar.gz
+          retention-days: 7
