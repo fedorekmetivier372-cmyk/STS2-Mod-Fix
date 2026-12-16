@@ -1,0 +1,24 @@
+name: Seven selection runtime R3
+on:
+  push:
+    branches: [seven-select-runtime-r3]
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: |
+          set -e
+          d=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          mkdir -p export
+          cp "$d/dotnet" export/
+          cp -r "$d/host" export/
+          mkdir -p export/shared
+          cp -r "$d/shared/Microsoft.NETCore.App" export/shared/
+          tar czf runtime.tar.gz -C export .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seven-selection-runtime
+          path: runtime.tar.gz
