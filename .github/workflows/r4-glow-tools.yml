@@ -1,0 +1,30 @@
+name: Native glow patch tools
+on:
+  push:
+    branches: [r4-native-glow-tools]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Gather compiler and reference
+        run: |
+          set -eu
+          mkdir -p output
+          root=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          sdk=$(dotnet --version)
+          cp -a "$root/sdk/$sdk/Roslyn/bincore" output/roslyn
+          dotnet new classlib -n RefProbe -o /tmp/refprobe --framework net9.0
+          dotnet add /tmp/refprobe/RefProbe.csproj package lamali.StS2.RefLib --version 0.115.0 || true
+          find "$HOME/.nuget/packages" -iname 'sts2.dll' -exec cp {} output/ \; || true
+          ls -l output
+          tar -czf glow-tools.tar.gz -C output .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glow-tools
+          path: glow-tools.tar.gz
