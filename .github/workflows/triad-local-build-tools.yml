@@ -1,0 +1,26 @@
+name: Triad local build tools
+on:
+  push:
+    branches: [triad-local-build-tools]
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Locate .NET 9 and copy portable host
+        shell: bash
+        run: |
+          mkdir -p bundle/dotnet/shared/Microsoft.NETCore.App bundle/dotnet/host/fxr
+          root=$(dirname "$(readlink -f "$(command -v dotnet)")")
+          cp "$root/dotnet" bundle/dotnet/
+          runtime=$(find "$root/shared/Microsoft.NETCore.App" -mindepth 1 -maxdepth 1 -type d -name '9.0.*' | sort -V | tail -1)
+          fxr=$(find "$root/host/fxr" -mindepth 1 -maxdepth 1 -type d -name '9.0.*' | sort -V | tail -1)
+          test -n "$runtime" && test -n "$fxr"
+          cp -a "$runtime" bundle/dotnet/shared/Microsoft.NETCore.App/
+          cp -a "$fxr" bundle/dotnet/host/fxr/
+          dotnet tool install ilspycmd --version 9.1.0.7988 --tool-path bundle/tools
+          tar -czf triad-build-tools.tar.gz -C bundle .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: triad-build-tools
+          path: triad-build-tools.tar.gz
+          retention-days: 7
