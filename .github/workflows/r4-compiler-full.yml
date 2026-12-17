@@ -1,0 +1,29 @@
+name: Export compiler
+on:
+  push:
+    paths: ['.github/workflows/r4-compiler-full.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: |
+          set -eux
+          dotnet --list-sdks
+          sdk=$(dotnet --list-sdks | awk '$1 ~ /^9\./ {print $1}' | tail -1)
+          dir=$(dotnet --list-sdks | awk '$1 ~ /^9\./ {print $2}' | tail -1 | tr -d '[]')
+          test -n "$sdk"
+          mkdir -p compiler
+          cp -aL "$dir/$sdk/Roslyn/bincore/." compiler/
+          test -s compiler/Microsoft.CodeAnalysis.dll
+          test -s compiler/Microsoft.CodeAnalysis.CSharp.dll
+          cat compiler/csc.runtimeconfig.json
+          tar czf compiler.tar.gz compiler
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compiler-full
+          path: compiler.tar.gz
